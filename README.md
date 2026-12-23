@@ -29,3 +29,7 @@ root of this repository:
 lua Consumeration/tests/regression.lua
 lua PallyProof/tests/regression.lua
 ```
+
+## License
+
+[MIT](LICENSE)
