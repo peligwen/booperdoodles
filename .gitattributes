@@ -1,0 +1,3 @@
+# Keep addon files byte-for-byte as they are in the game folder.
+* -text
+*.tga binary

@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: Fish a lil
+## Notes: With a fishing pole in hand and nothing else to interact with, a tap of your Interact key casts Fishing. Hold it to put your pole on or take it off; your weapons go back on when you leave or a fight starts. Lures that wear off are topped up with a tap. Type /fal for options.
+## Version: 1.1.0
+## SavedVariables: FishALilDB
+## SavedVariablesPerCharacter: FishALilCharDB
+## IconTexture: Interface\Icons\Trade_Fishing
+
+Core.lua
+Marker.lua

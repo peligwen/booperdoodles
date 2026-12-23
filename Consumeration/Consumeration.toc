@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: Consumeration
+## Notes: Raid consumable bar: Food, Flask, Elixirs, Alcohol, Weapon and Potion slots holding the items you pick. Press your key (or click the status icon) to put back whatever's missing after a wipe, one per press; click an icon to use just that one (potions only go that way), right-click it to pick its item.
+## Version: 1.13.1
+## SavedVariables: ConsumerationDB
+## SavedVariablesPerCharacter: ConsumerationCharDB
+## IconTexture: Interface\AddOns\Consumeration\Media\Logo
+
+Core.lua
+Tracker.lua
+UI.lua
+Window.lua
+Commands.lua

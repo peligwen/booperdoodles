@@ -1,0 +1,5 @@
+<Bindings>
+	<Binding name="QUICKTURNIN_ADVANCE" header="QUICKTURNIN" category="ADDONS">
+		QuickTurnIn_Advance()
+	</Binding>
+</Bindings>

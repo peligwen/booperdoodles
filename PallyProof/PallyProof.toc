@@ -1,0 +1,21 @@
+## Interface: 16001
+## Title: PallyProof
+## Notes: One-button paladin prep: aura, Righteous Fury, blessings and judgement jobs. Blessings follow each player's spec (Might for Enhancement, Feral and Retribution); Righteous Fury follows yours; Unsealed Wrath echo counter for Retribution. Works alongside PallyPower users. Even an idiot can't screw it up.
+## Version: 1.5.0
+## SavedVariables: PallyProofDB
+## SavedVariablesPerCharacter: PallyProofCharDB
+## IconTexture: Interface\Icons\Spell_Holy_SealOfWisdom
+## OptionalDeps: Blizzard_AuraContainer
+
+Core.lua
+Spells.lua
+Spec.lua
+GroupSpec.lua
+Auras.lua
+Assign.lua
+State.lua
+Echo.lua
+Comm.lua
+Button.lua
+Window.lua
+Commands.lua

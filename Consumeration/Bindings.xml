@@ -1,0 +1,7 @@
+<Bindings>
+	<Binding name="CLICK ConsumerationKeyButton:LeftButton" header="CONSUMERATION" category="ADDONS">
+	</Binding>
+	<Binding name="CONSUMERATION_TOGGLE" category="ADDONS">
+		Consumeration:ToggleWindow()
+	</Binding>
+</Bindings>

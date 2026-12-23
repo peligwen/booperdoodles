@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: VendorBro
+## Notes: Buy any number of an item from a vendor in one go: Alt-click it in the vendor's window, or /vb [count] <item>. Sell a run of bag slots at once: Alt-click the first and last, or Alt-drag across them, with safeguards for quality, item level, value and equipment sets. Type /vb for commands.
+## Author: peligwen
+## Version: 1.1.0
+## SavedVariables: VendorBroDB
+## IconTexture: Interface\Icons\INV_Misc_Coin_01
+
+Core.lua
+Vendor.lua
+UI.lua
+Sell.lua
+SellUI.lua

@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: QuickTurnIn
+## Notes: One key clicks through quest turn-ins, made for repeatables like Scourgestones. Keep pressing Interact at the NPC, or bind your own key. Type /turnin.
+## Author: peligwen
+## Version: 1.0.0
+## SavedVariables: QuickTurnInDB
+## IconTexture: Interface\Icons\INV_Misc_Note_01
+
+QuickTurnIn.lua

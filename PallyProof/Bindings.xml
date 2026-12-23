@@ -1,0 +1,7 @@
+<Bindings>
+	<Binding name="CLICK PallyProofButton:LeftButton" header="PALLYPROOF" category="ADDONS">
+	</Binding>
+	<Binding name="PALLYPROOF_TOGGLE" category="ADDONS">
+		PallyProof:ToggleWindow()
+	</Binding>
+</Bindings>
