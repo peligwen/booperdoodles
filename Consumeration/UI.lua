@@ -576,17 +576,19 @@ function C:PlaceHUD()
 	self:MarkDirty()
 end
 
--- Which icons are out, how big the bar is, whether it shows. Hidden: the Consumeration icon stays, to
--- right-click or move.
+-- Which icons are out and how big the bar is. Hidden, or somewhere it doesn't show (in raids, in groups):
+-- the Consumeration icon stays, to right-click or move.
 local laidOut
+local iconOnly = false -- as last laid out: joining or leaving a group mid-fight waits for its end
 function C:LayoutHUD()
 	if InCombatLockdown() or not SetupSecure() then
 		self.pendingLayout = true -- the bar holds secure buttons: resize it after combat
 		return
 	end
 	self.pendingLayout = nil
-	local defs, hidden = {}, self.db.show == "never"
-	for _, d in ipairs(hidden and {} or self:ActiveDefs()) do
+	iconOnly = not self:InContext()
+	local defs = {}
+	for _, d in ipairs(iconOnly and {} or self:ActiveDefs()) do
 		local st = self:StateFor(d.key)
 		if d.key == "food" or (st and st.assigned and st.status ~= "na") then defs[#defs + 1] = d end
 	end
@@ -606,11 +608,10 @@ function C:LayoutHUD()
 			x = x + STEP
 		end
 		if self.db.point ~= "TOPLEFT" or self.db.relPoint ~= "BOTTOMLEFT" then PinLeft() end
-		hud:SetSize(BarWidth(#defs), PAD * 2 + (hidden and STATUS or ICON)) -- ends right after the last icon
+		hud:SetSize(BarWidth(#defs), PAD * 2 + (iconOnly and STATUS or ICON)) -- ends right after the last icon
 		laidOut = sig
 	end
-	local want = hidden or self:InContext()
-	if want ~= hud:IsShown() then hud:SetShown(want) end
+	if not hud:IsShown() then hud:Show() end
 end
 
 function C:InitUI()
@@ -635,9 +636,8 @@ function C:DrawHUD(inCombat)
 		if st.status == "soon" or (st.stage and st.stage ~= "up") then waiting = true end
 		if st.assigned and st.stage == "low" then low = true end
 	end
-	local hidden = self.db.show == "never"
-	if pending and not (inCombat or hidden or missing or waiting) then return end
-	if hidden or not (any or inCombat) then
+	if pending and not (inCombat or iconOnly or missing or waiting) then return end
+	if iconOnly or not (any or inCombat) then
 		SetStatus(LOGO_ICON)
 	elseif inCombat then
 		SetStatus(missing and NOTREADY_ICON or COMBAT_ICON)
@@ -648,7 +648,7 @@ function C:DrawHUD(inCombat)
 	else
 		SetStatus(READY_ICON)
 	end
-	if low and not (inCombat or hidden or missing) then icon:SetVertexColor(1, 0.6, 0) else icon:SetVertexColor(1, 1, 1) end
+	if low and not (inCombat or iconOnly or missing) then icon:SetVertexColor(1, 0.6, 0) else icon:SetVertexColor(1, 1, 1) end
 end
 
 function C:UpdateUI()

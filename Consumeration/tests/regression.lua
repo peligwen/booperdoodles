@@ -48,7 +48,12 @@ local buttons = {}
 local function frame()
 	-- Methods are capitalized; the addon's own fields are not.
 	local f = setmetatable({}, {__index=function(_, k) if k:find("^%u") then return noop end end})
-	f.CreateTexture, f.CreateAnimationGroup, f.CreateAnimation = frame, frame, frame
+	f.CreateAnimationGroup, f.CreateAnimation = frame, frame
+	f.CreateTexture = function()
+		local t = frame()
+		f.firstTexture = f.firstTexture or t
+		return t
+	end
 	f.CreateFontString = function()
 		local label = frame()
 		label.SetFont = function(_, _, size, flags) label.size,label.flags=size,flags end
@@ -253,18 +258,39 @@ C.ItemGap=noop
 C.pending={}
 print("Cooldown between items, refused uses and potions passed")
 
--- Hidden: the Consumeration icon stays, and nothing else.
+-- Hidden, or outside a raid or group: the Consumeration icon stays, and nothing else.
 local hud=C.button:GetParent()
 local barShown
+hud.Show=function() barShown=true end
+hud.Hide=function() barShown=false end
 hud.SetShown=function(_,v) barShown=v end
 hud.IsShown=function() return barShown end
 shown=true
 C.db.show="never"
 C:LayoutHUD()
 assert(barShown and not shown and not C:InContext())
-C.db.show="raid"
-C:LayoutHUD()
-assert(not barShown)
+local texture
+C.button.firstTexture.SetTexture=function(_,v) texture=v end
+local place
+IsInInstance=function() return place~=nil,place or "none" end
+local function logo() C:UpdateUI() return barShown and texture:find("Logo",1,true)~=nil end
+for mode,inside in pairs({raid="raid",group="party"}) do
+	C.db.show,place=mode,inside
+	slots("flask")
+	assert(not logo() and barShown and shown,"The whole bar shows: "..mode)
+	place=nil
+	assert(logo() and not shown and not C:InContext(),"Only the icon stays: "..mode)
+	-- Nothing changes mid-fight; the bar comes or goes when it ends.
+	combat,place=true,inside
+	assert(logo() and not shown)
+	combat=false
+	assert(not logo() and barShown and shown)
+	combat,place=true,nil
+	assert(not logo() and barShown and shown)
+	combat=false
+	assert(logo() and not shown)
+end
+IsInInstance=nil
 C.db.show="always"
 slots("flask")
 C:LayoutHUD()

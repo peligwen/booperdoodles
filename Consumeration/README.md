@@ -98,8 +98,9 @@ an icon on the bar), scroll over it to step through them, right-click it to clea
 your bags on it. Anything named Elixir or Juju counts as an
 elixir; anything named Potion as a potion. Drag a square onto another row to change the order.
 Click a setting to choose from a menu.
-- **Show**: Always / In raids / In groups / Hidden (just the Consumeration icon stays, to right-click
-  or move).
+- **Show**: Always / In raids / In groups / Hidden. Whenever the bar doesn't show (outside a raid or group,
+  or Hidden), just the Consumeration icon stays, to right-click or move. To be rid of that too, disable the
+  addon.
 - **Elixir slots**: 1 to 5.
 - **Potion slots**: 1 to 5. Click their icons on the bar to drink them.
 - **Warn**: below this time left (5 minutes by default) a click refreshes a buff; above it, ctrl-click.

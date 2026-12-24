@@ -478,7 +478,7 @@ local function createWindow()
 			C:MarkDirty()
 			C:RefreshWindow(true)
 		end,
-		"When the bar shows: always, only in a raid group or raid instance, in any group, dungeon or raid, or hidden (just the Consumeration icon stays, to right-click or move).")
+		"When the bar shows: always, only in a raid group or raid instance, in any group, dungeon or raid, or hidden. Whenever it doesn't show, just the Consumeration icon stays, to right-click or move.")
 	win.show:SetPoint("TOPLEFT", 0, 0)
 	win.elixirs = makeChoice(win.footer, "Elixir slots", function()
 			local list = {}

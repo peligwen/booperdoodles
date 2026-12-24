@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Consumeration
 ## Notes: Raid consumable bar: Food, Flask, Elixirs, Alcohol, Weapon and Potion slots holding the items you pick, showing what's up, running out or missing. Click an icon to use its item, right-click it to pick one.
-## Version: 1.14.0
+## Version: 1.14.1
 ## SavedVariables: ConsumerationDB
 ## SavedVariablesPerCharacter: ConsumerationCharDB
 ## IconTexture: Interface\AddOns\Consumeration\Media\Logo

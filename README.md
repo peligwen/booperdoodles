@@ -4,7 +4,7 @@ A collection of addons for WoW: Forever (interface 16001).
 
 | Addon | Version | Command | What it does |
 |---|---|---|---|
-| [Consumeration](Consumeration/README.md) | 1.14.0 | `/cons` | Raid consumable bar: see what's up, running out or missing, and click an icon to use its item. |
+| [Consumeration](Consumeration/README.md) | 1.14.1 | `/cons` | Raid consumable bar: see what's up, running out or missing, and click an icon to use its item. |
 | [Cozy Invite](CozyInvite/) | 1.2.1 | `/cozy` | Auto-invites players who whisper you, or ask nearby, while your Cozy Sleeping Bag is down. |
 | [Fish a lil](FishALil/) | 1.1.0 | `/fal` | Fish with your Interact key, with pole swapping and lure top-ups. |
 | [PallyProof](PallyProof/README.md) | 1.5.0 | `/proof` | One-button paladin prep: aura, Righteous Fury, blessings and judgement jobs. |
