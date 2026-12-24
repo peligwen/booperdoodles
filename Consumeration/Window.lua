@@ -88,15 +88,14 @@ function C:AssignFromCursor(key)
 	ClearCursor()
 	local def = C.SLOT_BY_KEY[key]
 	if not C.ItemSpell(id) then
-		self:Print("%s can't be used, so it can't go in a slot.", C.ItemName(id))
+		self:Notice(C.ItemName(id) .. " can't be used.")
 		return true
 	end
 	if def.cat == "food" and self:IsPlainFood(id) then
-		self:Print("%s gives no buff, so it can't go in the Food slot.", C.ItemName(id))
+		self:Notice(C.ItemName(id) .. " gives no buff.")
 		return true
 	end
 	self:Assign(key, id)
-	self:Print("%s: %s.", def.label, C.ItemName(id))
 	return true
 end
 
@@ -109,7 +108,7 @@ end
 function C:StepSlot(def, dir)
 	local round, cur = self:SlotRound(def)
 	if #round == 1 then -- only "empty", and it's empty already
-		self:Print("No %s in your bags. Drop one on the square (or get some) to put it in.", C.CAT_TEXT[def.cat])
+		self:Notice("No " .. C.CAT_TEXT[def.cat] .. " in your bags.")
 		return
 	end
 	self:Assign(def.key, step(round, cur, dir) or nil)
@@ -269,7 +268,7 @@ onCellEnter = function(self)
 		GameTooltip:AddLine("Only on the bar while you hold a weapon in your off hand.", 0.7, 0.7, 0.7, true)
 	end
 	GameTooltip:AddLine("Click: pick from your bags. Scroll: step through them. Right-click: clear. Or drop an item here.", 0.6, 0.8, 1, true)
-	GameTooltip:AddLine("Drag onto another row: change the order (top goes first).", 0.6, 0.8, 1, true)
+	GameTooltip:AddLine("Drag onto another row: change the order.", 0.6, 0.8, 1, true)
 	GameTooltip:Show()
 end
 
@@ -414,7 +413,7 @@ end
 
 local SHOW_TEXT = { always = "Show: Always", raid = "Show: In raids", group = "Show: In groups", never = "Show: Hidden" }
 local SHOW_OPTIONS = {
-	{ "always", "Always" }, { "raid", "In raids" }, { "group", "In groups" }, { "never", "Hidden (your key still works)" },
+	{ "always", "Always" }, { "raid", "In raids" }, { "group", "In groups" }, { "never", "Hidden (just the icon)" },
 }
 local WARN_STEPS = { 2, 5, 10, 15 }
 
@@ -423,7 +422,6 @@ local WARN_STEPS = { 2, 5, 10, 15 }
 ---------------------------------------------------------------------------
 function C:ClearAll()
 	for _, def in ipairs(C.SLOTS) do self:Assign(def.key, nil) end
-	self:Print("All tracked slots cleared. Right-click an icon on the bar (or click a square here) to pick their items again.")
 	refresh()
 end
 
@@ -463,8 +461,9 @@ local function createWindow()
 	local t = win:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 	t:SetPoint("TOPLEFT", PAD, -14)
 	t:SetText("Consumeration")
-	win.who = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	win.who:SetPoint("LEFT", t, "RIGHT", 10, -1)
+	local version = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	version:SetPoint("LEFT", t, "RIGHT", 8, -1)
+	version:SetText("v" .. C.version)
 
 	local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
 	close:SetPoint("TOPRIGHT", -4, -4)
@@ -479,7 +478,7 @@ local function createWindow()
 			C:MarkDirty()
 			C:RefreshWindow(true)
 		end,
-		"When the bar shows: always, only in a raid group or raid instance, in any group, dungeon or raid, or never. Your key works either way.")
+		"When the bar shows: always, only in a raid group or raid instance, in any group, dungeon or raid, or hidden (just the Consumeration icon stays, to right-click or move).")
 	win.show:SetPoint("TOPLEFT", 0, 0)
 	win.elixirs = makeChoice(win.footer, "Elixir slots", function()
 			local list = {}
@@ -489,7 +488,7 @@ local function createWindow()
 		function() return C:ElixirCount() end,
 		function(n)
 			C.char.elixirs = n
-			if InCombatLockdown() then C:Print("The bar changes size after combat.") end
+			if InCombatLockdown() then C:Notice("The bar changes after combat.", 1, 0.82, 0) end
 			refresh()
 		end,
 		"How many elixir slots you have (1-" .. C.MAX_ELIXIRS .. "). Elixirs, jujus, scrolls and other buff items share them.")
@@ -502,11 +501,11 @@ local function createWindow()
 		function() return C:PotionCount() end,
 		function(n)
 			C.char.potions = n
-			if InCombatLockdown() then C:Print("The bar changes size after combat.") end
+			if InCombatLockdown() then C:Notice("The bar changes after combat.", 1, 0.82, 0) end
 			refresh()
 		end,
 		"How many potion slots you have (1-" .. C.MAX_POTIONS .. "). Once you've picked a potion they're always on the bar. " ..
-		"Click a potion's icon to drink it, in combat too. Your key never drinks potions.")
+		"Click a potion's icon to drink it, in combat too.")
 	win.potions:SetPoint("LEFT", win.elixirs, "RIGHT", BTN_GAP, 0)
 	win.warn = makeChoice(win.footer, "Refresh below", function()
 			local list, mine = {}, false
@@ -525,7 +524,7 @@ local function createWindow()
 			C.db.warn = m
 			refresh()
 		end,
-		"Your key refreshes buffs below this time. Long buffs turn yellow at 10 minutes and orange at 5. Short buffs use proportional warnings.")
+		"Below this time left, a click on an icon refreshes its buff (above it, ctrl-click). Long buffs turn yellow at 10 minutes and orange at 5. Short buffs use proportional warnings.")
 	win.warn:SetPoint("LEFT", win.potions, "RIGHT", BTN_GAP, 0)
 	win.clear = makeButton(win.footer, "Clear all", BTN_W, function(_, mouse)
 		if mouse == "RightButton" then return end
@@ -537,7 +536,7 @@ local function createWindow()
 	end, "Clears every slot you're tracking, so nothing is on the bar until you pick again (asks first).")
 	win.clear:SetPoint("TOPLEFT", win.show, "BOTTOMLEFT", 0, -5)
 	win.chat = makeCheck(win.footer, "Chat reminders", function() return C.db.chat end, function(v) C.db.chat = v end,
-		"Reminders in chat: when something wears off, after a wipe or dying, on a ready check, and when you enter a raid.")
+		"One line in chat when something wears off or gets knocked off, when you're back from the dead, on a ready check, and when you enter a raid.")
 	win.chat:SetPoint("TOPLEFT", win.elixirs, "BOTTOMLEFT", -2, -4)
 	win.sound = makeCheck(win.footer, "Ready check sound", function() return C.db.sound end, function(v) C.db.sound = v end,
 		"A sound on a ready check when you're missing something.")
@@ -546,7 +545,7 @@ local function createWindow()
 	win.hint:SetPoint("TOPLEFT", win.clear, "BOTTOMLEFT", 0, -7)
 	win.hint:SetWidth(WIDTH - 2 * PAD)
 	win.hint:SetJustifyH("LEFT")
-	win.hint:SetText("Only what you pick goes in a slot. Click a square to pick from your bags (or scroll over it), right-click it to clear it, or drop an item on it. Drag squares to reorder: top goes first.")
+	win.hint:SetText("Only what you pick goes in a slot. Click a square to pick from your bags (or scroll over it), right-click it to clear it, or drop an item on it. Drag squares to reorder.")
 end
 
 function C:RefreshWindow(force)
@@ -587,8 +586,6 @@ function C:RefreshWindow(force)
 	win.footer:SetPoint("TOPLEFT", win, "TOPLEFT", PAD, -footerTop)
 	win:SetSize(WIDTH, footerTop + FOOTER_H)
 
-	local key = self:KeyText()
-	win.who:SetText(key and ("consume next: " .. key .. " or click the status icon") or "consume next: click the status icon")
 	win.show:SetText(SHOW_TEXT[self.db.show] or SHOW_TEXT.always)
 	win.elixirs:SetText("Elixir slots: " .. self:ElixirCount())
 	win.potions:SetText("Potion slots: " .. self:PotionCount())
@@ -629,14 +626,13 @@ C:On("PLAYER_LOGIN", function(self)
 	local panel = CreateFrame("Frame")
 	local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 	title:SetPoint("TOPLEFT", 16, -16)
-	title:SetText("Consumeration")
+	title:SetText("Consumeration |cff999999v" .. C.version .. "|r")
 	local text = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	text:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -10)
 	text:SetWidth(560)
 	text:SetJustifyH("LEFT")
 	text:SetText("Slots and settings are in Consumeration's own window: right-click the bar's status icon, or type /cons.\n\n" ..
-		"Click an icon on the bar to use it, right-click it to pick its item, shift-drag to reorder or move the bar. " ..
-		"Bind the consume-next key under Key Bindings > AddOns > Consumeration.")
+		"Click an icon on the bar to use it, right-click it to pick its item, shift-drag to reorder or move the bar.")
 	local open = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
 	open:SetSize(200, 24)
 	open:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -14)

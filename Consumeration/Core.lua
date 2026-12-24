@@ -8,7 +8,6 @@ _G.Consumeration = C
 
 local GetMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata
 C.version = (GetMeta and GetMeta(ADDON, "Version")) or "1"
-C.BINDING = "CLICK ConsumerationKeyButton:LeftButton"
 C.HUGE = 1e9
 C.QUESTION_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 
@@ -121,14 +120,27 @@ function C.SpellCastTime(id)
 	return nil
 end
 
--- Seconds until an item can be used again: 0 when ready, nil when the game won't say.
-function C.ItemCooldown(id)
+local function RawCooldown(id)
 	if not id then return nil end
 	local fn = (C_Item and C_Item.GetItemCooldown) or (C_Container and C_Container.GetItemCooldown) or _G.GetItemCooldown
 	local start, dur = safe(fn, id)
 	if start == nil or issecret(dur) or type(start) ~= "number" or type(dur) ~= "number" then return nil end
+	return start, dur
+end
+
+-- Seconds until an item can be used again: 0 when ready, nil when the game won't say.
+function C.ItemCooldown(id)
+	local start, dur = RawCooldown(id)
+	if not start then return nil end
 	if start == 0 or dur <= 1.5 then return 0 end -- ready, or just the global cooldown
 	return math.max(0, start + dur - GetTime())
+end
+
+-- The global cooldown an item is waiting on now (start, duration), or nil.
+function C.ItemGap(id)
+	local start, dur = RawCooldown(id)
+	if start and start > 0 and dur > 0 and dur <= 1.5 and start + dur > GetTime() then return start, dur end
+	return nil
 end
 
 function C.FmtShort(s)
@@ -147,40 +159,26 @@ function C.FmtLong(s)
 	return s .. "s"
 end
 
+-- Chat colors, the same everywhere: green = good, yellow = running low, orange = knocked off,
+-- red = missing, gray = none left.
+local PAINT = { green = "|cff33ff33", yellow = "|cffffd200", orange = "|cffff9933", red = "|cffff4040", gray = "|cff999999" }
+function C.Paint(color, text) return PAINT[color] .. text .. "|r" end
+
 function C:Print(msg, ...)
 	msg = tostring(msg)
 	if select("#", ...) > 0 then msg = msg:format(...) end
 	DEFAULT_CHAT_FRAME:AddMessage("|cff66d9a6Consumeration|r: " .. msg)
 end
 
--- The same kind of message at most every few seconds.
-function C:Say(tag, msg, ...)
-	self.said = self.said or {}
+-- Why a click did nothing: on screen, where the game puts its own ("Item is not ready yet"), not in
+-- chat. The same one at most every couple of seconds.
+function C:Notice(msg, r, g, b)
+	self.noticed = self.noticed or {}
 	local now = GetTime()
-	if now - (self.said[tag] or 0) < 2.5 then return end
-	self.said[tag] = now
-	self:Print(msg, ...)
-end
-
--- The key bound to "consume next", as the game writes it, or nil.
-function C:KeyText()
-	local key = safe(GetBindingKey, self.BINDING)
-	if not key then return nil end
-	return safe(GetBindingText, key) or key
-end
-
--- The same key, short enough for the corner of an icon (as action bars write them: s-F5, M4).
-function C:KeyShort()
-	local key = safe(GetBindingKey, self.BINDING)
-	if not key then return nil end
-	return (key:upper():gsub("SHIFT%-", "s-"):gsub("CTRL%-", "c-"):gsub("ALT%-", "a-"):gsub("META%-", "m-")
-		:gsub("MOUSEWHEELUP", "WU"):gsub("MOUSEWHEELDOWN", "WD"):gsub("BUTTON(%d+)", "M%1"):gsub("NUMPAD", "N"))
-end
-
-function C:PressHint()
-	local key = self:KeyText()
-	if key then return "Press |cffffd200" .. key .. "|r (or click the bar's status icon) to consume." end
-	return "Click the bar's status icon to consume (or bind a key: /cons bind <key>)."
+	if now - (self.noticed[msg] or -10) < 2 then return end
+	self.noticed[msg] = now
+	local ui = _G.UIErrorsFrame
+	if ui and ui.AddMessage then pcall(ui.AddMessage, ui, msg, r or 1, g or 0.25, b or 0.25) end
 end
 
 ---------------------------------------------------------------------------
@@ -211,10 +209,10 @@ end
 local DEFAULTS = {
 	point = "CENTER", relPoint = "CENTER", x = 0, y = -260, scale = 1,
 	locked = false,     -- locked: shift-drag doesn't move the bar (/cons lock)
-	show = "always",    -- always | raid | group | never: when the bar shows (the key always works)
-	warn = 5,           -- minutes: less than this left counts as running out (and gets refreshed)
+	show = "always",    -- always | raid | group | never: when the bar shows (never: just its icon)
+	warn = 5,           -- minutes: less than this left counts as running out (a click refreshes it)
 	minDuration = 5,    -- minutes: items with shorter buffs aren't offered for elixir slots (potions have their own)
-	chat = true,        -- chat reminders: wore off, wipe, ready check
+	chat = true,        -- chat reminders: wore off, knocked off, back from the dead, entering a raid, ready check
 	sound = true,       -- sound on a ready check when something is missing
 }
 local CHAR_DEFAULTS = {
@@ -287,25 +285,8 @@ C:On("ADDON_LOADED", function(self, name)
 	ConsumerationDB = ConsumerationDB or {}
 	ConsumerationCharDB = ConsumerationCharDB or {}
 	local db, char = ConsumerationDB, ConsumerationCharDB
-	local existing = next(db) ~= nil
-	-- 1.8 changed the clicks: tell anyone who used an earlier version, once.
-	if not db.clicks18 then
-		self.newClicks = existing
-		db.clicks18 = true
-	end
-	-- 1.11 stopped filling slots from what you use: tell anyone who used an earlier version, once.
-	if not db.manual111 then
-		self.newManual = existing
-		db.manual111 = true
-	end
-	db.knocks = nil -- buffs seen knocking each other off: no longer watched
-	-- 1.10 took potions off your key: tell a character who has one set, once.
-	if not char.potions110 then
-		for k, s in pairs(type(char.slots) == "table" and char.slots or {}) do
-			if type(k) == "string" and k:find("^potion%d?$") and type(s) == "table" and s.item then self.newPotions = true end
-		end
-		char.potions110 = true
-	end
+	-- left by earlier versions
+	db.clicks18, db.manual111, db.knocks, char.potions110 = nil, nil, nil, nil
 	if (db.schema or 1) < 2 then
 		-- 1.0 hid the bar unless something was missing in a raid; it's a full bar now.
 		db.show = "always"
@@ -334,24 +315,4 @@ C:On("PLAYER_LOGIN", function(self)
 	if self.InitTracker then self:InitTracker() end
 	if self.InitUI then self:InitUI() end
 	self.ticker = C_Timer.NewTicker(0.25, function() self:Tick() end)
-	local key = self:KeyText()
-	self:Print("loaded. %s Click an icon to use just that one, right-click it to pick an item. /cons help for commands.",
-		key and ("Press |cffffd200" .. key .. "|r or click the bar's status icon to consume.")
-		or "Click the bar's status icon to consume, or bind a key under Key Bindings > AddOns > Consumeration.")
-	if self.newClicks then
-		self.newClicks = nil
-		self:Print("|cffffd200New in 1.8:|r a plain click uses things now (no shift). Shift-click links an item in chat, " ..
-			"ctrl-click uses one even while its buff is up, right-click an icon to pick its item, and shift-drag to reorder icons or move the bar.")
-	end
-	if self.newManual then
-		self.newManual = nil
-		self:Print("|cffffd200New in 1.11:|r your slots only change when you pick their items (right-click an icon). " ..
-			"Nothing you use fills or changes them any more, and your key only uses what you picked, in bar order. " ..
-			"If a slot stays red while its item's buff is on you, right-click it > Buff it gives.")
-	end
-	if self.newPotions then
-		self.newPotions = nil
-		self:Print("|cffffd200New in 1.10:|r your key no longer drinks potions, before a pull or in combat. " ..
-			"Click a potion's icon to drink it (in combat too).")
-	end
 end)

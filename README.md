@@ -4,8 +4,8 @@ A collection of addons for WoW: Forever (interface 16001).
 
 | Addon | Version | Command | What it does |
 |---|---|---|---|
-| [Consumeration](Consumeration/README.md) | 1.13.1 | `/cons` | Raid consumable bar: one key puts back whatever's missing after a wipe, one item per press. |
-| [Cozy Invite](CozyInvite/) | 1.2.0 | `/cozy` | Auto-invites players who whisper you, or ask nearby, while your Cozy Sleeping Bag is down. |
+| [Consumeration](Consumeration/README.md) | 1.14.0 | `/cons` | Raid consumable bar: see what's up, running out or missing, and click an icon to use its item. |
+| [Cozy Invite](CozyInvite/) | 1.2.1 | `/cozy` | Auto-invites players who whisper you, or ask nearby, while your Cozy Sleeping Bag is down. |
 | [Fish a lil](FishALil/) | 1.1.0 | `/fal` | Fish with your Interact key, with pole swapping and lure top-ups. |
 | [PallyProof](PallyProof/README.md) | 1.5.0 | `/proof` | One-button paladin prep: aura, Righteous Fury, blessings and judgement jobs. |
 | [QuickTurnIn](QuickTurnIn/) | 1.0.0 | `/turnin` | One key clicks through repeatable quest turn-ins. |
@@ -22,11 +22,12 @@ The addons don't depend on each other, so you can install any of them on their o
 
 ## Tests
 
-Consumeration and PallyProof have offline regression tests. With Lua installed, run them from the
+Consumeration, Cozy Invite and PallyProof have offline regression tests. With Lua installed, run them from the
 root of this repository:
 
 ```
 lua Consumeration/tests/regression.lua
+lua CozyInvite/tests/regression.lua
 lua PallyProof/tests/regression.lua
 ```
 

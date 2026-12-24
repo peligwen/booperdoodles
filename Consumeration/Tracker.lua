@@ -2,9 +2,8 @@
 --
 -- The slots: Food, Flask, Elixir 1-2 (1 to 5 of them), Alcohol, Weapon, Off hand while you hold a
 -- weapon there, and Potion 1-5 (1 to 5 potion slots). Each holds the one item you picked for it
--- (right-click an icon, or the slots window): nothing you use ever fills or changes a slot, and your
--- key only ever uses the items you picked. The bar shows Food and applicable assigned slots.
--- Your key puts back whatever's missing except potions, which you drink by clicking them.
+-- (right-click an icon, or the slots window): nothing you use ever fills or changes a slot. The bar
+-- shows Food and applicable assigned slots. Each item is used by clicking its own icon, one at a time.
 --
 -- A slot is up while its item's buff is on you: the buff its use casts (by spell, or by that spell's
 -- name), or one named like the item; for Food also Well Fed (or an "Increased ..." food buff). When
@@ -43,8 +42,7 @@ end
 table.insert(C.SLOTS, { key = "alcohol", cat = "alcohol", label = "Alcohol", icon = "Interface\\Icons\\INV_Drink_04" })
 table.insert(C.SLOTS, { key = "weapon", cat = "weapon", label = "Weapon", inv = SLOT_MH, icon = "Interface\\Icons\\INV_Stone_02" })
 table.insert(C.SLOTS, { key = "offhand", cat = "weapon", label = "Off hand", inv = SLOT_OH, icon = "Interface\\Icons\\INV_Stone_02" })
--- Last in line, and always on the bar once filled. Only a click on a potion's own icon drinks it (in
--- combat too): your key never does, so pressing it again and again can't waste one.
+-- Last in line, and always on the bar once filled.
 for i = 1, MAX_POTIONS do
 	table.insert(C.SLOTS, { key = C.GroupKey("potion", i), cat = "potion", group = "potion", n = i, label = "Potion " .. i, icon = "Interface\\Icons\\INV_Potion_41" })
 end
@@ -472,9 +470,8 @@ function C:SlotInUse(d)
 	return not d.n or d.n <= self:GroupCount(d.group)
 end
 
--- Every slot, in your order (shift-drag them about on the bar, or drag them in the window). Things get used in this
--- order, left to right, one per press of your key, except that food comes last (eating would stop)
--- and potions only go when you click them. Elixir and potion slots are always numbered left to right.
+-- Every slot, in your order (shift-drag them about on the bar, or drag them in the window). Elixir and
+-- potion slots are always numbered left to right.
 function C:FullOrder()
 	local seen, list = {}, {}
 	for _, k in ipairs(self.char.order or {}) do
@@ -513,7 +510,7 @@ end
 function C:MoveSlot(from, to, shown)
 	if from == to then return false end
 	if InCombatLockdown() then
-		self:Say("order", "Can't rearrange the bar in combat.")
+		self:Notice("Can't rearrange the bar in combat.")
 		return false
 	end
 	local active = {}
@@ -734,7 +731,7 @@ function C:BuffChoices()
 	return list
 end
 
--- Sitting eating, just after your key (or a click) had you eat: the food's buff is on its way.
+-- Sitting eating, just after a click had you eat: the food's buff is on its way.
 function C:IsEating()
 	-- A cached eating aura can survive the entire fight after an interruption.
 	local now = GetTime()
@@ -880,56 +877,47 @@ function C:StateFor(key)
 	return nil
 end
 
--- Your key uses one thing per press, then waits a moment (this many seconds, or until a cast is
--- done), so pressing it fast can't run ahead of what's going on.
-C.KEY_GAP = 1
+---------------------------------------------------------------------------
+-- The cooldown between items
+---------------------------------------------------------------------------
+-- After a click uses something, the bar waits this many seconds (or until a cast is done), so each
+-- buff is on before the next goes. Every icon shows it as a sweep; potions only have their own cooldown.
+C.USE_GAP = 1.5
 
--- Everything your key would use, in the order it uses them, one per press: bar order, except that
--- food comes last (using anything after you sit down to eat stops you eating). Never a potion:
--- those go only when you click their icons.
-function C:Queue()
-	local q, food = {}, nil
-	for _, st in ipairs(self.states) do
-		if st.def.cat ~= "potion" and (st.status == "missing" or st.status == "soon") and st.item then
-			if st.def.cat == "food" then
-				food = food or st
-			else
-				q[#q + 1] = st
+function C:StartGap(st)
+	if st.def.cat == "potion" then return end
+	local cast = (st.def.cat ~= "food") and self:ItemCast(st.item, st.def.cat) or 0
+	self.gap = { key = st.key, start = GetTime(), dur = math.max(C.USE_GAP, cast + 0.5) }
+end
+
+-- What a slot's item is waiting on (start, duration): the pause above or the game's own global
+-- cooldown, whichever ends later. nil when it can go now.
+function C:WaitFor(st)
+	if not st.item then return nil end
+	local start, dur = C.ItemGap(st.item)
+	local g = self.gap
+	if g and st.def.cat ~= "potion" and g.start + g.dur > GetTime() and not (start and start + dur >= g.start + g.dur) then
+		return g.start, g.dur
+	end
+	return start, dur
+end
+
+-- The game refused or interrupted a slot's item: it isn't on its way, and nothing has to wait for it.
+function C:UseFailed(spellID)
+	if issecret(spellID) or type(spellID) ~= "number" or not self.char then return end
+	for _, def in ipairs(C.SLOTS) do
+		local s = self.char.slots[def.key]
+		if s and s.item and self.pending[def.key] and C.ItemSpell(s.item) == spellID then
+			local r = self.usedAt and self.usedAt[s.item]
+			if not (r and r.cast) then -- (one that went through is on its way, whatever a later click did)
+				self.pending[def.key] = nil
+				if self.used then self.used[def.key] = nil end
+				if def.cat == "food" then self.ateAt = nil end
+				if self.gap and self.gap.key == def.key then self.gap = nil end
 			end
 		end
 	end
-	if food then q[#q + 1] = food end
-	return q
-end
-
--- Seconds until your key can use the next thing (0: now).
-function C:KeyWait()
-	return math.max(0, (self.keyReadyAt or 0) - GetTime())
-end
-
--- What this press uses: the next one in the queue (a list of one, or empty), and, when there is a
--- next one but it has to wait, why: "wait" (a moment after the last press) or "busy" (you're casting
--- or eating, and using anything now would stop that).
-function C:Plan()
-	if InCombatLockdown() or flag(UnitIsDeadOrGhost, false, "player") then return {} end
-	local q = self:Queue()
-	if not q[1] then return {} end
-	if safe(UnitCastingInfo, "player") ~= nil or safe(UnitChannelInfo, "player") ~= nil or self:IsEating() then
-		return {}, "busy"
-	end
-	if self:KeyWait() > 0 then return {}, "wait" end
-	return { q[1] }
-end
-
--- After your key used something: the next press waits KEY_GAP seconds (until its cast is done,
--- for one with a cast). Returns how long.
-function C:KeyUsed(list)
-	local gap = C.KEY_GAP
-	for _, st in ipairs(list) do
-		if st.def.cat ~= "food" then gap = math.max(gap, self:ItemCast(st.item, st.def.cat) + 0.5) end
-	end
-	self.keyReadyAt = GetTime() + gap
-	return gap
+	self:MarkDirty()
 end
 
 -- The status tooltip lists only slots needing attention, even when all timers are visible.
@@ -949,17 +937,16 @@ function C:SlotUse(key, force)
 	local st = self:StateFor(key)
 	if not st then return nil, "That slot isn't on the bar right now." end
 	if not st.assigned then
-		return nil, st.def.label .. " slot is empty: right-click it to pick one."
+		return nil, st.def.label .. " is empty. Right-click to pick one."
 	end
-	if st.status == "na" then return nil, st.def.label .. ": nothing to do (" .. (st.why or "nothing there") .. ")." end
+	if st.status == "na" then return nil, st.def.label .. ": " .. (st.why or "nothing there") .. "." end
 	-- On its way (just used, even on a slot that's up): a double-click mustn't use two.
 	if st.status == "pending" or (self.pending[key] or 0) > GetTime() then return nil end
-	if not st.item then return nil, "|cffff6060No " .. C.ItemName(st.slot.item) .. " left in your bags.|r" end
-	if st.cd then return nil, C.ItemName(st.item) .. " is on cooldown (" .. C.FmtLong(st.cd) .. ")." end
+	if not st.item then return nil, "No " .. C.ItemName(st.slot.item) .. " left in your bags." end
+	if self:WaitFor(st) then return nil end -- the sweep on the icon says so
+	if st.cd then return nil, C.ItemName(st.item) .. ": " .. C.FmtLong(st.cd) .. " cooldown." end
 	if st.status == "up" and not force then
-		local name = st.buffName or C.ItemName(st.item)
-		local left = (st.left and st.left < HUGE) and (" (" .. C.FmtLong(st.left) .. " left)") or ""
-		return nil, name .. " is still up" .. left .. ". Ctrl-click to use one anyway.", st
+		return nil, (st.buffName or C.ItemName(st.item)) .. " is still up. Ctrl-click to use anyway.", st
 	end
 	return st
 end
@@ -967,15 +954,14 @@ end
 ---------------------------------------------------------------------------
 -- Buffs knocking each other off
 ---------------------------------------------------------------------------
--- Which buffs knock which off isn't known ahead of time, and nothing here changes what your key
--- does. But when one of your slots' buffs goes away early just as another slot's goes on (or right
--- after it went on, in the same press), you're told: on screen, in chat and in its icon's tooltip.
+-- Which buffs knock which off isn't known ahead of time. But when one of your slots' buffs goes away early just as another slot's goes on (or right
+-- after it went on), you're told: on screen, in chat and in its icon's tooltip.
 
 -- Kinds whose use is followed up (did its buff turn up, or was it knocked off at once?).
 local FOLLOW_UP = { elixir = true, flask = true, alcohol = true }
 
--- A slot's item just used (your key, a click, or from your bags), by item: when, and in what order.
--- "pressed": your key or a click; "cast": the game says it was used. A press and the use it made
+-- A slot's item just used (a click, or from your bags), by item: when, and in what order.
+-- "pressed": a click on its icon; "cast": the game says it was used. A press and the use it made
 -- are one use, whichever is seen first.
 local useSeq = 0
 function C:NoteUse(item, cast)
@@ -1005,53 +991,24 @@ function C:KnockNote(key)
 	return "Knocked off by " .. k.by .. " " .. C.FmtLong(GetTime() - k.at) .. " ago."
 end
 
--- Says it, every time (it cost you one): "<by> knocked <them> off you", and what to do about it.
--- gone: { { st =, had = seconds it had left (nil: it had only just gone on) } }
--- by: { { name =, key = (the slot, when it's one of yours) } }
+-- Says it: "<by> knocked off <them>", on screen, and in chat with chat reminders on.
+-- gone: { { st = } }; by: { { name =, key = (the slot, when it's one of yours) } }
 function C:SayKnock(gone, by)
 	local now = GetTime()
-	self.knockedBy, self.knockSeen, self.knockSaid = self.knockedBy or {}, self.knockSeen or {}, self.knockSaid or {}
+	self.knockedBy, self.knockSaid = self.knockedBy or {}, self.knockSaid or {}
 	local byNames, names = {}, {}
 	for _, b in ipairs(by) do byNames[#byNames + 1] = b.name end
 	local byText = table.concat(byNames, " or ")
-	local putBack = false
 	for _, v in ipairs(gone) do
 		names[#names + 1] = self:SlotItemName(v.st.key)
 		self.knockedBy[v.st.slot.item] = { by = byText, at = now }
-		self.pending[v.st.key] = nil -- not on its way: gone (red now, and your key's to use again)
-		if v.st.item and v.st.def.cat ~= "potion" then putBack = true end
+		self.pending[v.st.key] = nil -- not on its way: gone (red now, and yours to use again)
 	end
-	local what = byText .. " knocked " .. table.concat(names, " and ") .. " off you"
-	if now - (self.knockSaid[what] or 0) < 2.5 then return end
+	local what = byText .. " knocked off " .. table.concat(names, ", ") .. "."
+	if now - (self.knockSaid[what] or -10) < 2.5 then return end
 	self.knockSaid[what] = now
-	local v, k = gone[1], by[1]
-	local detail = ""
-	if #gone == 1 then
-		detail = v.had and (" (it had " .. C.FmtLong(v.had) .. " left)") or " right after it went on"
-	end
-	local tip = ""
-	if #by > 1 then
-		tip = "Use them one at a time (click their icons) to see which. "
-	elseif #gone == 1 and k.key then
-		local ks, vItem = self.char.slots[k.key], v.st.slot.item
-		local kItem = ks and ks.item
-		local kDef = C.SLOT_BY_KEY[k.key]
-		if kItem and self.knockSeen[vItem .. ">" .. kItem] then
-			tip = "They knock each other off either way round, so they don't stack: keep just one of them in your slots. "
-		elseif kItem and FOLLOW_UP[kDef.cat] and FOLLOW_UP[v.st.def.cat] then
-			-- Your key puts these on in bar order: the one that knocks the other off has to go first.
-			local pos = {}
-			for i, st in ipairs(self.states or {}) do pos[st.key] = i end
-			if (pos[v.st.key] or 0) < (pos[k.key] or 0) then
-				tip = "Your key uses " .. names[1] .. " first: shift-drag " .. k.name .. " left of it on the bar. "
-			end
-		end
-		if kItem then self.knockSeen[kItem .. ">" .. vItem] = true end
-	end
-	local rest = (tip .. (putBack and self:PressHint() or "")):gsub("%s+$", "")
-	self:Print("|cffff9933%s|r%s.%s", what, detail, rest ~= "" and (" " .. rest) or "")
-	local ui = _G.UIErrorsFrame
-	if ui and ui.AddMessage then pcall(ui.AddMessage, ui, what .. ".", 1, 0.6, 0.2) end
+	self:Notice(what, 1, 0.6, 0.2)
+	if self.db.chat and self:InContext() then self:Print("%s", C.Paint("orange", what)) end
 	if self.Flash then self:Flash(6) end
 end
 
@@ -1101,36 +1058,32 @@ local function UsedAfter(self, list, key, u)
 	return by
 end
 
--- After a press: these count as on their way for a moment, so a second press can't use them twice.
-function C:MarkPending(list)
+-- After a click: it counts as on its way for a moment, so a second click can't use it twice.
+function C:MarkPending(st)
 	local now = GetTime()
 	self.used = self.used or {}
-	for _, st in ipairs(list) do
-		local cast = self:ItemCast(st.item, st.def.cat)
-		local hold = 2
-		if st.def.cat == "food" then
-			hold = 4
-			self.ateAt = now
-		elseif cast > 0 then
-			hold = cast + 2.5
-		end
-		self.pending[st.key] = now + hold
-		local r = st.def.cat ~= "weapon" and self:NoteUse(st.item)
-		local u = self.used[st.key]
-		if u and r and u.seq == r.seq then
-			u.wait = math.max(u.wait, hold + 2) -- its use was seen first
-		elseif FOLLOW_UP[st.def.cat] then
-			self.used[st.key] = { item = st.item, count = st.count, at = now, seq = r and r.seq, wait = hold + 2 }
-		end
+	local cast = self:ItemCast(st.item, st.def.cat)
+	local hold = 2
+	if st.def.cat == "food" then
+		hold = 4
+		self.ateAt = now
+	elseif cast > 0 then
+		hold = cast + 2.5
+	end
+	self.pending[st.key] = now + hold
+	local r = st.def.cat ~= "weapon" and self:NoteUse(st.item)
+	local u = self.used[st.key]
+	if u and r and u.seq == r.seq then
+		u.wait = math.max(u.wait, hold + 2) -- its use was seen first
+	elseif FOLLOW_UP[st.def.cat] then
+		self.used[st.key] = { item = st.item, count = st.count, at = now, seq = r and r.seq, wait = hold + 2 }
 	end
 	self:MarkDirty()
 end
 
 -- An elixir, flask or drink you just used whose buff didn't turn up under any name its slot knows.
--- If another slot's item was used right after it, that knocked it off: said every time. Otherwise
--- said once, so you can sort it out (or the slot stays red and your key keeps using them): either
--- it gave a buff by another name (one turned up that's no slot's: pick it), or something knocked it
--- off (or it didn't take).
+-- If another slot's item was used right after it, that knocked it off. Otherwise, when some buff
+-- turned up that's no slot's, it probably goes by that name: said once, so you can pick it.
 function C:CheckUnmatched(list, now)
 	local used = self.used
 	if not used then return end
@@ -1147,8 +1100,7 @@ function C:CheckUnmatched(list, now)
 				local by = took and UsedAfter(self, list, st.key, u) or {}
 				if #by > 0 then
 					self:SayKnock({ { st = st } }, by)
-				elseif took and not self.unmatched[u.item] then
-					self.unmatched[u.item] = true
+				elseif took and self.db.chat and not self.unmatched[u.item] then
 					if not theirs then
 						theirs = {}
 						for _, o in ipairs(list) do
@@ -1163,15 +1115,10 @@ function C:CheckUnmatched(list, now)
 						end
 					end
 					table.sort(new)
-					local item = C.ItemName(u.item)
 					if #new > 0 then
-						self:Print("|cffffd200%s was used and %s turned up, but Consumeration doesn't know that as its buff, so its " ..
-							"slot still shows as missing.|r If it is, right-click its icon > Buff it gives > %s.",
-							item, table.concat(new, " and ", 1, math.min(2, #new)), new[1])
-					else
-						self:Print("|cffffd200%s was used, but its buff isn't on you.|r If something used after it knocked it off, " ..
-							"move that one further left on the bar so it goes on first. If its buff goes by another name, " ..
-							"right-click its icon > Buff it gives.", item)
+						self.unmatched[u.item] = true
+						self:Print("%s gave %s. If that's its buff: right-click > Buff it gives.",
+							C.Paint("yellow", C.ItemName(u.item)), C.Paint("yellow", new[1]))
 					end
 				end
 			end
@@ -1221,7 +1168,7 @@ function C:CheckTransitions(list, now)
 	local dead = flag(UnitIsDeadOrGhost, false, "player")
 	local since, had = self.readAt, self.readLeft or {}
 	local recent = since and now and now - since <= 3 and not dead
-	local wore, usable, gone = {}, false, {}
+	local wore, none, gone = {}, {}, {}
 	self.knockedBy = self.knockedBy or {}
 	for _, st in ipairs(list) do
 		local prev = self.prevStatus[st.key]
@@ -1233,10 +1180,10 @@ function C:CheckTransitions(list, now)
 			local renewing = r and since and r.at > since
 			local left = recent and not renewing and st.def.cat ~= "weapon" and had[item] and had[item] - (now - since)
 			if left and left > 5 then
-				gone[#gone + 1] = { st = st, had = left }
+				gone[#gone + 1] = { st = st }
 			elseif st.status == "missing" then
 				wore[#wore + 1] = self:SlotItemName(st.key)
-				if st.item then usable = true end
+				if not st.item then none[#none + 1] = self:SlotItemName(st.key) end
 			end
 		end
 		self.prevStatus[st.key] = st.status
@@ -1249,7 +1196,7 @@ function C:CheckTransitions(list, now)
 			for _, v in ipairs(gone) do
 				if v.st.status == "missing" then
 					wore[#wore + 1] = self:SlotItemName(v.st.key)
-					if v.st.item then usable = true end
+					if not v.st.item then none[#none + 1] = self:SlotItemName(v.st.key) end
 				end
 			end
 		end
@@ -1259,41 +1206,33 @@ function C:CheckTransitions(list, now)
 		if st.assigned and Up(st) and st.left then self.readLeft[st.slot.item] = st.left end
 	end
 	if #wore == 0 or dead or not self.db.chat or not self:InContext() then return end
-	local msg = table.concat(wore, ", ") .. " wore off."
-	if usable then
-		msg = msg .. " " .. self:PressHint()
-	else
-		msg = msg .. " |cffff6060None left in your bags.|r"
-	end
-	self:Print(msg)
+	local msg = C.Paint("red", table.concat(wore, ", ") .. " wore off.")
+	if #none > 0 then msg = msg .. " " .. C.Paint("gray", "None left: " .. table.concat(none, ", ") .. ".") end
+	self:Print("%s", msg)
 	if self.Flash then self:Flash(4) end
 end
 
--- "Missing: ... Press X." Returns true if it said anything.
-function C:ReportMissing(reason, force)
-	if not self.db.chat and not force then return false end
-	local need, out = {}, {}
+-- "Ready check. Missing: ... Low: ... None left: ..." Only where the bar shows, and in chat only with
+-- chat reminders on. Returns true when there's something to put right.
+function C:ReportMissing(reason)
+	if not self:InContext() then return false end
+	local missing, low, none = {}, {}, {}
 	for _, st in ipairs(self.states) do
 		if st.assigned and (st.status == "missing" or st.status == "soon") then
-			if st.item then
-				need[#need + 1] = self:SlotItemName(st.key)
-			else
-				out[#out + 1] = self:SlotItemName(st.key)
-			end
+			local t = (not st.item and none) or (st.status == "soon" and low) or missing
+			t[#t + 1] = self:SlotItemName(st.key)
 		end
 	end
-	if #need == 0 and #out == 0 then return false end
+	if #missing + #low + #none == 0 then return false end
 	local now = GetTime()
-	if not force and now - (self.lastReport or 0) < 8 then return false end
-	self.lastReport = now
-	local parts = {}
-	if reason then parts[#parts + 1] = reason end
-	if #need > 0 then
-		parts[#parts + 1] = "Missing: " .. table.concat(need, ", ") .. "."
-		parts[#parts + 1] = self:PressHint()
+	if self.db.chat and now - (self.lastReport or -10) >= 8 then
+		self.lastReport = now
+		local parts = { reason }
+		if #missing > 0 then parts[#parts + 1] = C.Paint("red", "Missing: " .. table.concat(missing, ", ") .. ".") end
+		if #low > 0 then parts[#parts + 1] = C.Paint("yellow", "Low: " .. table.concat(low, ", ") .. ".") end
+		if #none > 0 then parts[#parts + 1] = C.Paint("gray", "None left: " .. table.concat(none, ", ") .. ".") end
+		self:Print("%s", table.concat(parts, " "))
 	end
-	if #out > 0 then parts[#parts + 1] = "|cffff6060Out of " .. table.concat(out, ", ") .. ".|r" end
-	self:Print(table.concat(parts, " "))
 	return true
 end
 
@@ -1307,7 +1246,7 @@ function C:StateText(st)
 	end
 	if st.out then return "|cffff4040none in bags|r" end
 	if Up(st) then return "|cff33ff33" .. (st.left >= HUGE and "up" or C.FmtShort(st.left)) .. "|r" end
-	if st.status == "pending" then return "|cffffd200on its way|r" end
+	if st.status == "pending" then return "|cffccccccusing...|r" end
 	if st.status == "ready" then return "|cff4da6ffready|r" end
 	if st.status == "cooldown" then return "|cff999999cooldown " .. C.FmtShort(st.cd) .. "|r" end
 	return "|cffff4040missing|r"
@@ -1325,9 +1264,9 @@ function C:PrintStatus()
 		end
 	end
 	if #parts == 0 then
-		self:Print("Nothing in your slots yet: right-click an icon on the bar (or type /cons) to pick them.")
+		self:Print("No items picked yet. Right-click an icon to pick one.")
 	else
-		self:Print(table.concat(parts, ", "))
+		self:Print("%s", table.concat(parts, ", "))
 	end
 end
 
@@ -1335,7 +1274,7 @@ local function BackOnFeet(self)
 	C_Timer.After(1.5, function()
 		if flag(UnitIsDeadOrGhost, false, "player") then return end
 		pcall(self.Evaluate, self)
-		if self:InContext() and self:ReportMissing("Back on your feet.") and self.Flash then self:Flash(6) end
+		if self:ReportMissing("Back up.") and self.Flash then self:Flash(6) end
 	end)
 end
 
@@ -1383,8 +1322,7 @@ function C:ManualOnly()
 		if notFood or self:IsPlainFood(f.item) then
 			char.slots.food = nil
 			if notFood and info and info.cat == "food" then char.items[f.item] = nil end
-			self:Print(notFood and "%s isn't food, so it's out of the Food slot." or "%s gives no buff, so it's out of the Food slot.",
-				C.ItemName(f.item))
+			self:Print("Food slot cleared: %s isn't buff food.", C.ItemName(f.item))
 		end
 	end
 	for key, s in pairs(char.slots) do
@@ -1490,7 +1428,7 @@ end
 ---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
--- One of your slots' items used, however (your key, a click, your bags, an action bar): noted for a
+-- One of your slots' items used, however (a click, your bags, an action bar): noted for a
 -- few seconds, to tell what knocked what off. Nothing about slots is learned from it.
 C:On("UNIT_SPELLCAST_SUCCEEDED", function(self, unit, _, spellID)
 	if unit ~= "player" or not self.char or issecret(spellID) or type(spellID) ~= "number" then return end
@@ -1511,6 +1449,19 @@ C:On("UNIT_SPELLCAST_SUCCEEDED", function(self, unit, _, spellID)
 	end
 	self:MarkDirty()
 end, "player")
+local function useFailed(self, unit, _, spellID)
+	if unit == "player" then self:UseFailed(spellID) end
+end
+local function castRefused(self, ...)
+	-- A click refused because a cast is under way says nothing about that cast.
+	if safe(UnitCastingInfo, "player") == nil then useFailed(self, ...) end
+end
+C:On("UNIT_SPELLCAST_INTERRUPTED", useFailed, "player")
+C:On("UNIT_SPELLCAST_FAILED", castRefused, "player")
+C:On("UNIT_SPELLCAST_FAILED_QUIET", castRefused, "player")
+C:On("SPELL_UPDATE_COOLDOWN", function(self)
+	if not InCombatLockdown() then self:MarkDirty() end
+end)
 C:On("UNIT_AURA", function(self) self:MarkDirty() end, "player")
 C:On("UNIT_INVENTORY_CHANGED", function(self) self:MarkDirty() end, "player")
 C:On("PLAYER_EQUIPMENT_CHANGED", function(self, inv)
@@ -1543,7 +1494,7 @@ C:On("PLAYER_ENTERING_WORLD", function(self)
 	if inRaid and not self.wasInRaid then
 		C_Timer.After(5, function()
 			pcall(self.Evaluate, self)
-			if self:InContext() and self:ReportMissing("Raid time.") and self.Flash then self:Flash(6) end
+			if self:ReportMissing("Raid.") and self.Flash then self:Flash(6) end
 		end)
 	end
 	self.wasInRaid = inRaid
@@ -1553,19 +1504,10 @@ C:On("PLAYER_ALIVE", BackOnFeet)   -- also fires on release; BackOnFeet ignores 
 C:On("PLAYER_UNGHOST", BackOnFeet)
 C:On("PLAYER_DEAD", function(self) self:MarkDirty() end)
 
-C:On("ENCOUNTER_END", function(self, _, _, _, _, success)
-	if issecret(success) or success == 1 then return end
-	C_Timer.After(3, function()
-		if flag(UnitIsDeadOrGhost, false, "player") or InCombatLockdown() then return end
-		pcall(self.Evaluate, self)
-		if self:ReportMissing("Wipe.") and self.Flash then self:Flash(6) end
-	end)
-end)
-
 C:On("READY_CHECK", function(self)
 	if InCombatLockdown() then return end
 	pcall(self.Evaluate, self)
-	if self:ReportMissing("|cffff3333NOT READY|r -") then
+	if self:ReportMissing("Ready check.") then
 		if self.Flash then self:Flash(8) end
 		if self.db.sound and SOUNDKIT and SOUNDKIT.RAID_WARNING then pcall(PlaySound, SOUNDKIT.RAID_WARNING) end
 	end
@@ -1588,8 +1530,8 @@ function C:Debug()
 		out(string.format("slot %d: item=%s enchant=%s (readable=%s) cached=%s", inv, tostring(w.item),
 			left and C.FmtLong(left) or "none", tostring(known), w.exp and C.FmtLong(math.max(0, w.exp - GetTime())) or "none"))
 	end
-	out(string.format("eating=%s key=%s show=%s (%s) locked=%s elixir slots=%d potion slots=%d", tostring(self:IsEating()),
-		tostring(self:KeyText()), tostring(self.db.show), self:InContext() and "showing here" or "not here",
+	out(string.format("eating=%s show=%s (%s) locked=%s elixir slots=%d potion slots=%d", tostring(self:IsEating()),
+		tostring(self.db.show), self:InContext() and "showing here" or "not here",
 		tostring(self.db.locked), self:ElixirCount(), self:PotionCount()))
 	for _, st in ipairs(self.states) do
 		local s = st.slot

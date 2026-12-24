@@ -17,7 +17,8 @@ local C = {
 	flag = function(_, fallback) return fallback end,
 	On = function(_, event, fn) events[event] = events[event] or fn end,
 	Count = function() return 10 end, ItemClass = function() return 2, 0 end,
-	ItemSpell = function() return 3 end, ItemCooldown = noop, KeyShort = noop, MarkDirty = noop,
+	ItemSpell = function() return 3 end, ItemCooldown = noop, ItemGap = noop, Notice = noop,
+	ItemName = function(id) return "item " .. id end, MarkDirty = noop,
 	char = { slots = {flask={item=1,buff="Test"}, weapon={item=2},
 		food={item=3,buff="Well Fed"}, potion={item=4,buff="Potion"}} }
 }
@@ -31,16 +32,22 @@ local function probe(key, warn)
 	C.states = {st}
 	return st
 end
-local function check(stage, queued, warn)
+-- due: a plain click uses it (missing, or below the Warn time).
+local function due(key) return C:SlotUse(key, false) ~= nil end
+local function check(stage, isDue, warn)
 	local st = probe("flask", warn)
 	assert((st.stage or st.status) == stage)
-	assert((#C:Queue() == 1) == queued)
+	local fight = combat
+	combat = false
+	assert(due("flask") == isDue)
+	combat = fight
 	return st
 end
 -- Mock the HUD and use the real count cache and duration formatter.
 local buttons = {}
 local function frame()
-	local f = setmetatable({}, {__index=function() return noop end})
+	-- Methods are capitalized; the addon's own fields are not.
+	local f = setmetatable({}, {__index=function(_, k) if k:find("^%u") then return noop end end})
 	f.CreateTexture, f.CreateAnimationGroup, f.CreateAnimation = frame, frame, frame
 	f.CreateFontString = function()
 		local label = frame()
@@ -51,8 +58,9 @@ local function frame()
 	end
 	return f
 end
-CreateFrame = function(kind)
+CreateFrame = function(kind, _, parent)
 	local f = frame()
+	f.GetParent = function() return parent end
 	if kind == "Button" then buttons[#buttons+1] = f end
 	return f
 end
@@ -60,7 +68,7 @@ local stock, reads = 10, 0
 GetItemCount=function() reads=reads+1; return stock end
 local ns={}
 assert(loadfile("Consumeration/Core.lua"))("Consumeration",ns)
-C.FmtShort, C.Count = ns.C.FmtShort, ns.C.Count
+C.FmtShort, C.Count, C.Paint = ns.C.FmtShort, ns.C.Count, ns.C.Paint
 assert(loadfile("Consumeration/UI.lua"))("Consumeration", {C=C})
 local flask,potion,offhand
 for _,button in ipairs(buttons) do
@@ -113,7 +121,7 @@ expectBorder(1,128/255,0)
 assert(flask.text.text=="5m")
 now=402
 check("low",true)
-assert(#C:Plan()==0)
+assert(not due("flask"),"Icons are set up before a fight, not during it")
 now=656
 check("low",true)
 for _,v in ipairs({{150,"99+",1,1},{99,"99",1,1},{6,"6",1,1},{5,"5",210/255,0},
@@ -172,18 +180,96 @@ now=now+90
 assert(probe("food").status=="missing")
 combat=false
 aura={name="Potion",spellId=4,expirationTime=now+5,duration=15}
-assert(probe("potion").status=="up" and #C:Queue()==0)
+assert(probe("potion").status=="up" and not due("potion"))
 potion.IsShown=function()return true end
 C:UpdateUI()
 assert(potion.text.text=="5")
 now=now+5
-assert(probe("potion").status=="ready" and #C:Queue()==0)
+assert(probe("potion").status=="ready" and due("potion"))
 C.ItemCooldown=function() return 90 end
-assert(probe("potion").status=="cooldown" and #C:Queue()==0)
+assert(probe("potion").status=="cooldown" and not due("potion"))
 C:UpdateUI()
 assert(potion.text.text=="1m")
 C.ItemCooldown=noop
-print("Weapon swaps, interrupted eating and potion exclusions passed")
+print("Weapon swaps, interrupted eating and potions passed")
+
+-- The cooldown between items: one click each, a sweep on every icon, nothing yellow on the way.
+local sweep
+flask.cd.SetCooldown=function(_,start,dur) sweep={start,dur} end
+flask.cd.Clear=function() sweep=nil end
+local function slots(...)
+	local list={}
+	for i,key in ipairs({...}) do list[i]=C:SlotState(C.SLOT_BY_KEY[key],now,300) end
+	C.states=list
+	return list[1]
+end
+combat,aura,stock,C.pending=false,nil,10,{}
+C.SlotBuffs=function(_,_,slot) return {[slot.buff or "?"]=true} end
+C.ItemSpell=function(id) return id and 100+id end
+C.SpellCastTime=function() return 0 end
+now=now+10
+C:ScanAuras()
+local function click(key)
+	local st=C:SlotUse(key,false)
+	if st then C:MarkPending(st) C:StartGap(st) end
+	return st~=nil
+end
+slots("flask","food")
+assert(click("food") and not click("flask"),"The next item waits for the cooldown")
+slots("flask","food")
+C:UpdateUI()
+assert(sweep and sweep[1]==now and sweep[2]==C.USE_GAP)
+expectBorder(1,0.2,0.2)
+now=now+C.USE_GAP
+slots("flask","food")
+C:UpdateUI()
+assert(sweep,"A sweep that ran its time ends by itself, with its flash")
+assert(click("flask"))
+slots("flask")
+expectBorder(0.75,0.75,0.75)
+-- Refused by the game: straight back to red, and nothing waits.
+events.UNIT_SPELLCAST_FAILED(C,"player",nil,999)
+assert(slots("flask").status=="pending","Another spell's failure means nothing")
+events.UNIT_SPELLCAST_FAILED(C,"player",nil,101)
+assert(slots("flask").status=="missing" and not C.gap)
+expectBorder(1,0.2,0.2)
+assert(sweep==nil and click("flask"))
+-- Once it went through, a later refusal doesn't undo it.
+events.UNIT_SPELLCAST_SUCCEEDED(C,"player",nil,101)
+events.UNIT_SPELLCAST_FAILED(C,"player",nil,101)
+assert(slots("flask").status=="pending")
+-- The game's own global cooldown counts too, and potions only follow that.
+now=now+20
+C.gap={key="food",start=now,dur=1.5}
+C.ItemCooldown=noop
+C.pending={}
+slots("flask","potion")
+assert(not click("flask") and click("potion"))
+C.gap,C.pending=nil,{}
+C.ItemGap=function() return now-0.5,1.5 end
+slots("flask","potion")
+assert(not click("flask") and not click("potion"))
+C.ItemGap=noop
+C.pending={}
+print("Cooldown between items, refused uses and potions passed")
+
+-- Hidden: the Consumeration icon stays, and nothing else.
+local hud=C.button:GetParent()
+local barShown
+hud.SetShown=function(_,v) barShown=v end
+hud.IsShown=function() return barShown end
+shown=true
+C.db.show="never"
+C:LayoutHUD()
+assert(barShown and not shown and not C:InContext())
+C.db.show="raid"
+C:LayoutHUD()
+assert(not barShown)
+C.db.show="always"
+slots("flask")
+C:LayoutHUD()
+assert(barShown and shown)
+print("Hidden bar keeps its icon passed")
 
 -- Zone transfers can briefly return both an empty aura list and empty bags.
 local messages = {}
@@ -192,12 +278,11 @@ C.db = {chat=true, show="always"}
 C.ActiveDefs = function() return {C.SLOT_BY_KEY.food} end
 C.UpdateUI, C.Flash = noop, noop
 C.SlotItemName = function() return "Baked Salmon" end
-C.PressHint = function() return "Press X." end
 C.Count = function(id)
 	ns.C.zoneReadyAt,ns.C.leavingWorld=C.zoneReadyAt,C.leavingWorld
 	return ns.C.Count(id)
 end
-C.Print = function(_, msg) messages[#messages+1]=msg end
+C.Print = function(_, msg, ...) messages[#messages+1]=msg:format(...) end
 local fed = {name="Well Fed",spellId=3,expirationTime=now+900,duration=900}
 aura=fed
 C:Evaluate()
@@ -228,13 +313,13 @@ stock=6
 now=now+4
 C:Evaluate()
 C:Evaluate()
-assert(#messages==1 and messages[1]=="Baked Salmon wore off. Press X.")
+assert(#messages==1 and messages[1]=="|cffff4040Baked Salmon wore off.|r")
 aura,stock=fed,0
 C:Evaluate()
 aura=nil
 now=now+4
 C:Evaluate()
-assert(#messages==2 and messages[2]:find("None left in your bags",1,true))
+assert(#messages==2 and messages[2]:find("None left: Baked Salmon.",1,true))
 assert(C.states[1].count==0)
 stock=12
 C.char.slots.flask.item=C.char.slots.food.item
@@ -243,3 +328,17 @@ before=reads
 C:Evaluate()
 assert(reads==before+1 and C.states[1].count==12 and C.states[2].count==12)
 print("Zone transfers, real buff loss and empty bag reminders passed")
+
+-- Reminders: one line, only where the bar shows, only with chat reminders on.
+local count=#messages
+C.ActiveDefs=function() return {C.SLOT_BY_KEY.food} end
+now=now+20
+C:Evaluate()
+assert(C:ReportMissing("Ready check.") and #messages==count+1)
+assert(messages[#messages]=="Ready check. |cffff4040Missing: Baked Salmon.|r")
+now=now+20
+C.db.chat=false
+assert(C:ReportMissing("Ready check.") and #messages==count+1)
+C.db.chat,C.db.show=true,"never"
+assert(not C:ReportMissing("Ready check.") and #messages==count+1)
+print("Short, quiet reminders passed")
