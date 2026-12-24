@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Cozy Invite
 ## Notes: Auto-invites players who whisper you, or ask nearby in /say, while your Cozy Sleeping Bag is down, and announces the bag in /say. Type /cozy for settings.
-## Version: 1.2.0
+## Version: 1.2.1
 ## SavedVariables: CozyInviteDB
 ## IconTexture: Interface\Icons\Spell_Nature_Sleep
 

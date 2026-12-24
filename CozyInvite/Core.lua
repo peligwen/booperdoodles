@@ -23,7 +23,6 @@ local PENDING_TIMEOUT = 60      -- an unanswered invite stops counting toward th
 local FULL_REPLY_COOLDOWN = 60  -- tell each player "group is full" at most this often
 local LEADER_CONFIRM_DELAY = 2  -- a "not the leader" reading must hold this long to stop auto-invite
 local AWAY_DISTANCE = 100       -- yards from where the bag went down that count as leaving it
-local REPEAT_GUARD = 55 * 60    -- a bag "finished" report with no cast bar this soon after the last bag is that same bag
 
 local DEFAULTS = {
   enabled = true,
@@ -281,27 +280,20 @@ end
 
 function ns.OnCastSucceeded(castGUID, spellID)
   if not ns.IsBagSpell(spellID) then return end
-  -- The bag has a 15-second cast, so a real placement comes with a cast bar we
-  -- saw start. A "finished" report without one, this soon after the last bag,
-  -- is that same bag reporting again: it must not reopen or restart the
-  -- window, or turn it on after you chose "Not this time".
-  local now = GetTime()
-  local fromCast = st.castGUID ~= nil and castGUID == st.castGUID
-  if not fromCast and st.lastPlaced and now - st.lastPlaced < REPEAT_GUARD then
-    Trace("ignored a repeat report for the bag that's already down.")
+  -- Placing the bag takes a 15-second cast, so only a cast we saw you start
+  -- counts. A "finished" report without one isn't you placing a bag (it's one
+  -- already down reporting again, or you using someone else's), and must
+  -- never turn auto-invite on.
+  if st.castGUID == nil or castGUID ~= st.castGUID then
+    Trace("ignored a bag report that wasn't you placing one.")
     return
   end
-  st.lastPlaced = now
-  if not ns.db.enabled or st.sessionOptOut then ResetBag() return end
-  local role = ns.GroupRole()
-  if role == "member" then
+  -- No offer was made as the cast started (off, or in someone else's group).
+  if not st.mode or not ns.db.enabled or st.sessionOptOut then ResetBag() return end
+  if ns.GroupRole() == "member" then
     ns.UI.HideDialog()
     ResetBag()
     return
-  end
-  if not st.mode then -- no cast bar was seen (instant use): decide now
-    st.mode = role
-    st.choice = (role == "solo") and "on" or nil
   end
   st.castGUID = nil
   st.placedAt = GetTime()
@@ -510,7 +502,8 @@ local function SendInvite(name, how)
   InvitePlayer(name)
   st.pending[name] = GetTime()
   if isNew then st.invited = st.invited + 1 end
-  Trace("invited %s (asked by %s).", name, how or "whisper")
+  -- Always said, so you can tell our invites from another addon's or the game's.
+  Print("|cff7fff7finvited %s|r (%s).", Ambiguate(name, "none"), how or "whisper")
   ns.UI.UpdateToast()
 end
 
@@ -602,7 +595,13 @@ function ns.TryInvite(sender, how)
 end
 
 function ns.OnWhisper(text, sender, guid)
-  if not st.active or not sender or sender == "" then return end
+  if not sender or sender == "" then return end
+  if not st.active then
+    if st.debug and ns.MatchesKeyword(text) then
+      Trace("%s asked, but auto-invite is off. Any invite they get isn't from Cozy Invite.", sender)
+    end
+    return
+  end
   if IsMe(sender, guid) then return end
   if not ns.MatchesKeyword(text) then return end
   if not ns.CheckWindow() then return end
