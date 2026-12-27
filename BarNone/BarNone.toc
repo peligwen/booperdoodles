@@ -1,0 +1,15 @@
+## Interface: 16001
+## Title: Bar None
+## Notes: Hotkeys for your spells without the action bar, saved for each character. Heals and buffs go to your mouseover, then your target, then you; change that for a whole kind of spell or just one. Type /keys.
+## Author: peligwen
+## Version: 0.1.0
+## SavedVariables: BarNoneDB
+## SavedVariablesPerCharacter: BarNoneCharDB
+## IconTexture: Interface\Icons\INV_Misc_Key_03
+
+Core.lua
+Spells.lua
+Keys.lua
+Bind.lua
+Window.lua
+Commands.lua
