@@ -71,6 +71,7 @@ end
 local DEFAULTS = {
 	enabled = true,
 	sort = true,      -- loose mobs first; off keeps the order they joined the fight
+	plates = true,    -- mark loose mobs on their nameplates
 	rows = 12,
 	scale = 1,
 	point = "LEFT", relPoint = "LEFT", x = 40, y = 120,
@@ -114,15 +115,24 @@ driver:SetScript("OnEvent", function(_, event, ...)
 	if fn and (M.db or event == "ADDON_LOADED") then fn(M, ...) end
 end)
 
-local elapsed = 0
+local FAST = 0.03 -- following your cursor over the rows, and the pulse on loose mobs' plates
+local elapsed, fast = 0, 0
 driver:SetScript("OnUpdate", function(_, dt)
-	elapsed = elapsed + dt
-	if elapsed < TICK then return end
-	elapsed = 0
 	if not M.db then return end
-	if M.moving then return end -- showing sample rows
-	if M.db.enabled then M:Tick() end
-	M:Draw()
+	elapsed, fast = elapsed + dt, fast + dt
+	if elapsed >= TICK then
+		elapsed, fast = 0, 0
+		if not M.moving then -- (that shows sample rows)
+			if M.db.enabled then M:Tick() end
+			M:Draw()
+		end
+		M:UpdateHover()
+		M:MarkPlates()
+	elseif fast >= FAST then
+		fast = 0
+		if M:UpdateHover() then M:MarkPlates() end
+		M:PulsePlates()
+	end
 end)
 
 M:On("ADDON_LOADED", function(self, name)

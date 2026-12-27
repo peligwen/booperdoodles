@@ -417,6 +417,7 @@ M:On("NAME_PLATE_UNIT_REMOVED", function(_, unit)
 	if issecret(unit) then return end
 	local rec = plates[unit]
 	plates[unit] = nil
+	M:UnmarkPlate(unit) -- the game is about to reuse this plate for another mob
 	local e = rec and rec.entry
 	if not e or e.gone then return end
 	if flag(UnitIsDead, false, unit) then
@@ -450,6 +451,7 @@ M:On("PLAYER_ENTERING_WORLD", function(self)
 	ReadFury()
 	self:ClearRows()
 	wipe(plates)
+	self:MarkPlates()
 	topPlate = 0
 	for i = 1, 40 do -- after a /reload the nameplates are already up
 		if flag(UnitExists, false, "nameplate" .. i) then PlateAdded("nameplate" .. i) end

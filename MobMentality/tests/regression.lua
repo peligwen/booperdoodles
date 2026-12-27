@@ -72,6 +72,8 @@ local function widget()
 	w.SetText = function(s, t) s.text = t end
 	w.SetAlpha = function(s, a) s.alpha = a end
 	w.GetFrameLevel = function(s) return s.level end
+	w.IsShown = function(s) return s.shown end
+	w.IsMouseOver = function(s) return s.over or false end
 	w.GetPoint = function() return "CENTER", nil, "CENTER", 5, 6 end
 	w.CreateTexture, w.CreateFontString = widget, widget
 	created[#created + 1] = w
@@ -79,8 +81,15 @@ local function widget()
 end
 CreateFrame = function() return widget() end
 
+local plateFrames = {} -- the game reuses these: plate 1 can be a different mob each time
+C_NamePlate = { GetNamePlateForUnit = function(u)
+	if hide.plates then return nil end
+	plateFrames[u] = plateFrames[u] or widget()
+	return units[u] and plateFrames[u]
+end }
+
 local ns = {}
-for _, f in ipairs({ "Core", "Track", "List", "Commands" }) do
+for _, f in ipairs({ "Core", "Track", "List", "Plates", "Commands" }) do
 	assert(loadfile("MobMentality/" .. f .. ".lua"))("MobMentality", ns)
 end
 local M = ns.M
@@ -316,6 +325,60 @@ plate(1, mob("A", { player = 0, raid2 = 3 }, 3))
 step() expect("A:loose")
 inRaid = false
 print("Raid passed")
+
+-- Marks on nameplates: loose mobs, and whichever row the cursor is over
+local function marked()
+	local out = {}
+	for unit, m in pairs(M.marks) do
+		if m.shown then out[#out + 1] = unit .. (m.pulse and " red" or " white") .. m.text.text end
+	end
+	table.sort(out)
+	return table.concat(out, ", ")
+end
+local function marks(want)
+	local got = marked()
+	if got ~= want then error(("expected marks [%s], got [%s]"):format(want, got), 2) end
+end
+local rowFrames = {}
+for _, w in ipairs(created) do if w.stripe then rowFrames[#rowFrames + 1] = w end end
+local function hover(i)
+	M.frame.over = i ~= nil
+	for j, r in ipairs(rowFrames) do r.over = i == j end
+	step(0.04)
+end
+reset(PARTY)
+hide = { name = true, guid = true } -- as in a dungeon
+a = plate(1, mob("A", { party1 = 3 }, 3))
+b = plate(2, mob("B", { player = 3 }, 3))
+step() expect("?:loose ?:safe") marks("nameplate1 red> Priest")
+hover(2) marks("nameplate1 red> Priest, nameplate2 white")
+hover(1) marks("nameplate1 white> Priest")
+hover(nil) marks("nameplate1 red> Priest")
+a.threat = { player = 3 }
+step() marks("")
+b.threat = { party1 = 3 }
+step() marks("nameplate2 red> Priest")
+unplate(2) marks("") -- at once, before another mob gets this plate
+plate(2, mob("C", { player = 3 }, 3))
+step() marks("")
+M.db.plates = true
+units.nameplate2.threat = { party1 = 3 }
+step() marks("nameplate2 red> Priest")
+M:Command("plates") marks("")
+M:Command("plates") marks("nameplate2 red> Priest")
+M:Command("off") step() marks("")
+M:Command("on") step() marks("nameplate2 red> Priest")
+units.nameplate2.dead = true
+step() marks("")
+hide.plates = true -- the game won't hand over the plate
+plate(6, mob("D", { party1 = 3 }, 3))
+step() marks("")
+hide.plates = nil
+units.target = units.nameplate1
+M:Command("move") step() marks("nameplate1 red> Priestbro")
+M:Command("move") units.target = nil
+fire("PLAYER_ENTERING_WORLD") marks("")
+print("Nameplate marks passed")
 
 -- Moving, and every other command
 reset(PARTY)

@@ -6,7 +6,8 @@ local M = ns.M
 local function Value(v) return "|cffffffff" .. tostring(v) .. "|r" end
 
 local HELP = {
-	"/mobs move - show sample rows and drag the list; again when you're done",
+	"/mobs move - show sample rows and drag the list, with a sample mark on your target; again when you're done",
+	"/mobs plates - marks on loose mobs' nameplates, on or off",
 	"/mobs role auto, tank or notank - whose job it is to hold them (this character)",
 	"/mobs range <spell> - dim by one spell's range; /mobs range auto goes by your spellbook",
 	"/mobs sort - loose mobs first, or the order they joined",
@@ -83,6 +84,10 @@ function M:Command(msg)
 	elseif cmd == "sort" then
 		db.sort = not db.sort
 		self:Print("Order: %s", Value(db.sort and "loose mobs first" or "as they joined"))
+	elseif cmd == "plates" then
+		db.plates = not db.plates
+		self:MarkPlates()
+		self:Print("Nameplate marks: %s", Value(db.plates and "on" or "off"))
 	elseif cmd == "rows" then
 		if n and n >= 1 and n <= 30 then db.rows = math.floor(n) end
 		self:Print("Rows: %s", Value(db.rows))

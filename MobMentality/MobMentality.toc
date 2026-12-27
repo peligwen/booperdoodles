@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: Mob Mentality
-## Notes: A list of the enemies you're fighting, like a turn-based game: who each one is on, how safe your threat is, and dimmed as they get out of range. Loose mobs go to the top. Type /mobs for commands.
+## Notes: A list of the enemies you're fighting, like a turn-based game: who each one is on, how safe your threat is, and dimmed as they get out of range. Loose mobs go to the top, and their nameplates light up. Type /mobs for commands.
 ## Author: peligwen
-## Version: 0.1.1
+## Version: 0.2.0
 ## SavedVariables: MobMentalityDB
 ## SavedVariablesPerCharacter: MobMentalityCharDB
 ## IconTexture: Interface\Icons\Ability_Warrior_Challange
@@ -10,4 +10,5 @@
 Core.lua
 Track.lua
 List.lua
+Plates.lua
 Commands.lua

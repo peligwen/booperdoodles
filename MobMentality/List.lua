@@ -1,5 +1,6 @@
--- Mob Mentality: the list window. It only shows things: it never takes a click, so it can't get
--- in the way of a fight (/mobs move is the exception, for dragging it).
+-- Mob Mentality: the list window. It never catches the mouse, so clicks and mouseover casts go
+-- through it (/mobs move is the exception, for dragging it). To light up the plate of the mob whose
+-- row you're over, it just looks where the cursor is.
 --
 -- Names and health can be hidden values. They go straight into SetText and SetValue, and nothing
 -- here reads them back. A bar that has been given one also hides its own size and position, so
@@ -25,6 +26,7 @@ local LOOKS = {
 local REACH_ALPHA = { near = 1, mid = 0.75, far = 0.4 }
 
 local frame, rows = nil, {}
+local drawn = {} -- [i] = the entry on row i
 
 local function Text(parent, justify, font)
 	local t = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlightSmall")
@@ -150,7 +152,7 @@ local function DrawRow(r, e, now)
 	SetName(r.name, e.name)
 	r.tag:SetText(look.tag)
 	r.tag:SetTextColor(math.min(1, look[1] + 0.2), math.min(1, look[2] + 0.2), math.min(1, look[3] + 0.2))
-	r.target:SetShown(e.isTarget and true or false)
+	r.target:SetShown((e.isTarget or e == M.hovered) and true or false)
 	if gone then
 		pcall(r.bar.SetMinMaxValues, r.bar, 0, 1)
 		pcall(r.bar.SetValue, r.bar, 0)
@@ -176,8 +178,14 @@ end
 local function Show(list, loose, title)
 	local now = GetTime()
 	local shown = math.min(#list, M.db.rows)
-	for i = 1, shown do DrawRow(rows[i] or BuildRow(i), list[i], now) end
-	for i = shown + 1, #rows do rows[i]:Hide() end
+	for i = 1, shown do
+		DrawRow(rows[i] or BuildRow(i), list[i], now)
+		drawn[i] = list[i]
+	end
+	for i = shown + 1, #rows do
+		rows[i]:Hide()
+		drawn[i] = nil
+	end
 	frame.title:SetText(title or (loose > 0 and string.format("Enemies %d  |cffff4030%d loose|r", #list, loose))
 		or string.format("Enemies %d", #list))
 	frame.more:SetText(#list > shown and string.format("+%d more", #list - shown) or "")
@@ -190,9 +198,24 @@ function M:Draw()
 	local list, loose = self:Sorted()
 	if not self.db.enabled or #list == 0 then
 		frame:Hide()
+		wipe(drawn)
 		return
 	end
 	Show(list, loose)
+end
+
+-- Which mob's row is the cursor over? True when that has changed.
+function M:UpdateHover()
+	local over
+	if not self.moving and frame:IsShown() and M.flag(frame.IsMouseOver, false, frame) then
+		for i, e in pairs(drawn) do
+			if M.flag(rows[i].IsMouseOver, false, rows[i]) then over = e break end
+		end
+	end
+	if over == self.hovered then return false end
+	self.hovered = over
+	for i, e in pairs(drawn) do rows[i].target:SetShown((e.isTarget or e == over) and true or false) end
+	return true
 end
 
 ---------------------------------------------------------------------------
