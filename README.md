@@ -7,7 +7,7 @@ A collection of addons for WoW: Forever (interface 16001).
 | [Consumeration](Consumeration/README.md) | 1.14.1 | `/cons` | Raid consumable bar: see what's up, running out or missing, and click an icon to use its item. |
 | [Cozy Invite](CozyInvite/) | 1.2.1 | `/cozy` | Auto-invites players who whisper you, or ask nearby, while your Cozy Sleeping Bag is down. |
 | [Fish a lil](FishALil/) | 1.1.0 | `/fal` | Fish with your Interact key, with pole swapping and lure top-ups. |
-| [Mob Mentality](MobMentality/README.md) | 0.1.0 | `/mobs` | A list of the enemies you're fighting: who each one is on, how safe your threat is, and dimmed by range. |
+| [Mob Mentality](MobMentality/README.md) | 0.1.1 | `/mobs` | A list of the enemies you're fighting: who each one is on, how safe your threat is, and dimmed by range. |
 | [PallyProof](PallyProof/README.md) | 1.5.0 | `/proof` | One-button paladin prep: aura, Righteous Fury, blessings and judgement jobs. |
 | [QuickTurnIn](QuickTurnIn/) | 1.0.0 | `/turnin` | One key clicks through repeatable quest turn-ins. |
 | [VendorBro](VendorBro/) | 1.1.0 | `/vb` | Buy any number of an item, or sell a run of bag slots, in one go. |

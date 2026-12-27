@@ -24,7 +24,7 @@ This is an early version. It has only been tested offline, so expect to tune it 
 
 ## Are you the tank?
 On **auto** it goes by your group role, main tank assignment, Defensive Stance, bear form or
-Righteous Fury (as last seen out of combat). `/mobs role tank` or `/mobs role notank` settles it.
+Righteous Fury (as last seen out of combat), or your spec if PallyProof is installed. `/mobs role tank` or `/mobs role notank` settles it.
 
 ## Commands
 - `/mobs move` - show sample rows and drag the list; again when you're done

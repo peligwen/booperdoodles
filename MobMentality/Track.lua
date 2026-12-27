@@ -61,31 +61,38 @@ function M:UpdateGroup()
 	self.grouped = flag(IsInGroup, false)
 end
 
--- Forever hides your buffs in combat, so remember Righteous Fury from the last time it was readable.
+-- Forever hides your buffs in combat, and can start to just before the fight does. It may then say
+-- "no such buff" rather than "hidden", so only believe it while buffs aren't being withheld.
 local fury = false
 local function ReadFury()
 	local get = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
 	if type(get) ~= "function" or flag(InCombatLockdown, true) then return end
+	if C_Secrets and flag(C_Secrets.ShouldAurasBeSecret, false) then return end
 	local ok, aura = pcall(get, RF_ID)
 	if ok and not issecret(aura) then fury = aura ~= nil end
 end
 
 local TANK_FORMS = { [5] = true, [8] = true, [18] = true } -- Bear, Dire Bear, Defensive Stance
+-- Are you the tank, and what says so.
 function M:AmTank()
 	local setting = self.char.role
-	if setting ~= "auto" then return setting == "tank" end
+	if setting ~= "auto" then return setting == "tank", "your setting" end
 	local role = read(nil, UnitGroupRolesAssigned, "player")
-	if role == "TANK" then return true end
-	if role == "HEALER" or role == "DAMAGER" then return false end
-	if flag(_G.GetPartyAssignment, false, "MAINTANK", "player") then return true end
+	if role == "TANK" then return true, "group role" end
+	if role == "HEALER" or role == "DAMAGER" then return false, "group role" end
+	if flag(_G.GetPartyAssignment, false, "MAINTANK", "player") then return true, "main tank" end
 	local form = read(nil, _G.GetShapeshiftFormID)
-	if form and TANK_FORMS[form] then return true end
-	return fury
+	if form and TANK_FORMS[form] then return true, "stance or form" end
+	if fury then return true, "Righteous Fury" end
+	local PP = _G.PallyProof -- if it's installed, it knows your spec
+	if type(PP) == "table" and PP.isPaladin and flag(PP.IsTank, false, PP) then return true, "PallyProof" end
+	return false, "nothing says you are"
 end
 
 ---------------------------------------------------------------------------
 -- Range: the harmful spells in your spellbook, one per distinct range, nearest
--- first. The first says "close", any other "reachable", none "too far".
+-- first. In range of the nearest one that works on this mob is "near", of a longer one "mid", of
+-- none "far". Some spells never work on some mobs (Exorcism on a beast) and don't count either way.
 ---------------------------------------------------------------------------
 local reachSpells
 function M:ForgetSpells() reachSpells = nil end
@@ -128,6 +135,18 @@ local function ScanSpells()
 	return spells
 end
 
+-- What decides the dimming, for /mobs report.
+function M:ReachText()
+	if self.char.range then return self.char.range end
+	if not reachSpells then reachSpells = ScanSpells() end
+	local parts = {}
+	for i, id in ipairs(reachSpells) do
+		local ok, info = pcall(C_Spell.GetSpellInfo, id)
+		parts[i] = string.format("%s (%d yd)", ok and info and info.name or id, SpellRange(id) or 0)
+	end
+	return #parts > 0 and table.concat(parts, ", ") or "no spells found"
+end
+
 -- "near", "mid", "far", or nil when the game can't say.
 function M:Reach(unit)
 	local check = C_Spell and C_Spell.IsSpellInRange
@@ -138,9 +157,9 @@ function M:Reach(unit)
 	end
 	if not reachSpells then reachSpells = ScanSpells() end
 	local answered = false
-	for i, spell in ipairs(reachSpells) do
+	for _, spell in ipairs(reachSpells) do
 		local v = read("range", check, spell, unit)
-		if v == true then return i == 1 and "near" or "mid" end
+		if v == true then return answered and "mid" or "near" end
 		if v == false then answered = true end
 	end
 	return answered and "far" or nil
@@ -275,6 +294,8 @@ local function Consider(self, unit, rec, boss)
 	e.holder, e.mine = holder, mine
 	e.state = self:Judge(holder, mine, unit)
 	e.reach = self:Reach(unit)
+	M.Tally("tags", e.state)
+	M.Tally("distance", e.reach or "none")
 	e.isTarget = flag(UnitIsUnit, false, "target", unit)
 end
 
@@ -418,7 +439,6 @@ M:On("GROUP_ROSTER_UPDATE", Regroup)
 M:On("PLAYER_ROLES_ASSIGNED", Regroup)
 M:On("UNIT_PET", Regroup)
 M:On("SPELLS_CHANGED", M.ForgetSpells)
-M:On("PLAYER_REGEN_DISABLED", ReadFury)
 M:On("UNIT_AURA", function(_, unit)
 	if not issecret(unit) and unit == "player" then ReadFury() end
 end)

@@ -268,6 +268,37 @@ local said = table.concat(chat, "\n")
 assert(said:find("party") and said:find("guid: hidden") and said:find("threat: "))
 print("Hidden values passed")
 
+-- Righteous Fury is remembered, even when the game says "no buff" because it's hiding them
+reset(PARTY)
+units.player.role = nil
+local furyUp, withheld = true, false
+C_UnitAuras = { GetPlayerAuraBySpellID = function() return furyUp and not withheld and {} or nil end }
+C_Secrets = { ShouldAurasBeSecret = function() return withheld end }
+inCombat = false
+assert(not M:AmTank())
+fire("UNIT_AURA", "player") assert(M:AmTank())
+withheld = true
+fire("UNIT_AURA", "player") assert(M:AmTank())
+inCombat = true
+fire("UNIT_AURA", "player") assert(M:AmTank())
+withheld, furyUp, inCombat = false, false, false
+fire("UNIT_AURA", "player") assert(not M:AmTank())
+PallyProof = { isPaladin = true, IsTank = function(self) return self.isPaladin end }
+assert(M:AmTank() and select(2, M:AmTank()) == "PallyProof")
+PallyProof, C_UnitAuras, C_Secrets = nil, nil, nil
+print("Tank detection passed")
+
+-- A spell that doesn't work on this mob doesn't make it look further away
+reset(PARTY)
+a = plate(1, mob("A", { player = 3 }, 3))
+local inRange = C_Spell.IsSpellInRange
+C_Spell.IsSpellInRange = function(s, u) if s == 1 then return nil end return inRange(s, u) end
+step() assert(M.rows[1].reach == "near")
+C_Spell.IsSpellInRange = inRange
+a.yards = 20
+step() assert(M.rows[1].reach == "mid")
+print("Unusable spells passed")
+
 -- More enemies than rows
 reset(PARTY)
 for i = 1, 15 do plate(i, mob("M" .. i, { player = 3 }, 3)) end

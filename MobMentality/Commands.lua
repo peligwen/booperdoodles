@@ -15,8 +15,17 @@ local HELP = {
 	"/mobs report - what the game let the list read (add 'clear' to start over)",
 }
 
+local OUTCOMES = {
+	"ok", "hidden", "none", "error",
+	"near", "mid", "far",
+	"safe", "slip", "loose", "held", "onyou", "careful", "unknown",
+}
+
 function M:Report()
-	self:Print("v%s: tank=%s, enemies %d, plates %d", self.version, tostring(self:AmTank()), #self.rows, self:CountPlates())
+	local tank, why = self:AmTank()
+	self:Print("v%s: enemies %d, plates %d, group %d", self.version, #self.rows, self:CountPlates(), #self.members)
+	self:Print("%s (%s)", tank and "Tanking" or "Not tanking", why)
+	self:Print("Dimming by: %s", self:ReachText())
 	local places = {}
 	for name in pairs(self.db.report) do places[#places + 1] = name end
 	table.sort(places)
@@ -25,7 +34,7 @@ function M:Report()
 		local parts = {}
 		for kind, t in pairs(self.db.report[name]) do
 			local counts = {}
-			for _, outcome in ipairs({ "ok", "hidden", "none", "error" }) do
+			for _, outcome in ipairs(OUTCOMES) do
 				if t[outcome] then counts[#counts + 1] = outcome .. " " .. t[outcome] end
 			end
 			parts[#parts + 1] = kind .. ": " .. table.concat(counts, ", ")
@@ -56,7 +65,8 @@ function M:Command(msg)
 	elseif cmd == "role" then
 		local role = rest:lower():gsub("%s+", "")
 		if role == "auto" or role == "tank" or role == "notank" then char.role = role end
-		self:Print("Role: %s (%s)", Value(char.role), self:AmTank() and "you're tanking" or "you're not tanking")
+		local tank, why = self:AmTank()
+		self:Print("Role: %s (%s: %s)", Value(char.role), tank and "you're tanking" or "you're not tanking", why)
 	elseif cmd == "range" then
 		if rest:lower() == "auto" then
 			char.range = false
